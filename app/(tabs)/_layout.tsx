@@ -2,9 +2,10 @@ import { Tabs } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { HapticTab } from "@/components/haptic-tab";
-import { IconSymbol } from "@/components/ui/icon-symbol";
+import { Ionicons } from "@expo/vector-icons";
 import { Platform } from "react-native";
 import { useColors } from "@/hooks/use-colors";
+import { palette } from "@/components/ledger-ui";
 
 export default function TabLayout() {
   const colors = useColors();
@@ -15,14 +16,15 @@ export default function TabLayout() {
   return (
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: colors.tint,
+        tabBarActiveTintColor: palette.amber,
+        tabBarInactiveTintColor: colors.muted,
         headerShown: false,
         tabBarButton: HapticTab,
         tabBarStyle: {
           paddingTop: 8,
           paddingBottom: bottomPadding,
           height: tabBarHeight,
-          backgroundColor: colors.background,
+          backgroundColor: palette.background,
           borderTopColor: colors.border,
           borderTopWidth: 0.5,
         },
@@ -32,7 +34,24 @@ export default function TabLayout() {
         name="index"
         options={{
           title: "Home",
-          tabBarIcon: ({ color }) => <IconSymbol size={28} name="house.fill" color={color} />,
+          tabBarLabel: "Home",
+          tabBarIcon: ({ color }) => <Ionicons size={22} name="wallet-outline" color={typeof color === "string" ? color : palette.muted} />,
+        }}
+      />
+      <Tabs.Screen
+        name="reports"
+        options={{
+          title: "Reports",
+          tabBarLabel: "Reports",
+          tabBarIcon: ({ color }) => <Ionicons size={22} name="pie-chart-outline" color={typeof color === "string" ? color : palette.muted} />,
+        }}
+      />
+      <Tabs.Screen
+        name="settings"
+        options={{
+          title: "Settings",
+          tabBarLabel: "Settings",
+          tabBarIcon: ({ color }) => <Ionicons size={22} name="settings-outline" color={typeof color === "string" ? color : palette.muted} />,
         }}
       />
     </Tabs>
