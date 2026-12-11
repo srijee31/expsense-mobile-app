@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useState } from "react";
-import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 
@@ -9,7 +9,7 @@ import { buildExpensesCsv, monthKey } from "@/lib/expense-domain";
 import { useExpenseStore } from "@/lib/expense-store";
 
 export default function SettingsScreen() {
-  const { categories, expenses, incomes, addCategory, setIncome } = useExpenseStore();
+  const { categories, expenses, incomes, addCategory, setIncome, hydrated, googleEmail, syncStatus, pendingGoogleMerge, connectGoogle, confirmGoogleMerge: finishGoogleMerge, cancelGoogleMerge: cancelGoogleMergeStore, disconnectGoogle, syncNow } = useExpenseStore();
   const [incomeMonth, setIncomeMonth] = useState(() => {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), 1);
@@ -19,6 +19,7 @@ export default function SettingsScreen() {
   const [notice, setNotice] = useState("");
   const [noticeTone, setNoticeTone] = useState<"success" | "error">("success");
   const [exporting, setExporting] = useState(false);
+  const [accountBusy, setAccountBusy] = useState(false);
   const incomeKey = monthKey(incomeMonth);
   const incomeText = incomeDraft?.key === incomeKey
     ? incomeDraft.value
@@ -105,6 +106,67 @@ export default function SettingsScreen() {
     }
   };
 
+  const linkGoogle = async () => {
+    setAccountBusy(true);
+    setNotice("");
+    try {
+      await connectGoogle();
+      showNotice("Google account connected. Your records are backed up to the app cloud.");
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : "Could not connect your Google account.", "error");
+    } finally {
+      setAccountBusy(false);
+    }
+  };
+
+  const unlinkGoogle = async () => {
+    setAccountBusy(true);
+    try {
+      await disconnectGoogle();
+      showNotice("Google sync stopped. Your local records and cloud backup were kept.");
+    } catch {
+      showNotice("Could not sign out of Google. Your local records are unchanged.", "error");
+    } finally {
+      setAccountBusy(false);
+    }
+  };
+
+  const confirmGoogleMerge = async () => {
+    setAccountBusy(true);
+    try {
+      await finishGoogleMerge();
+      showNotice("Records merged and the combined backup was saved.");
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : "Could not merge these records.", "error");
+    } finally {
+      setAccountBusy(false);
+    }
+  };
+
+  const cancelGoogleMerge = async () => {
+    setAccountBusy(true);
+    try {
+      await cancelGoogleMergeStore();
+      showNotice("Merge cancelled. Both copies were kept unchanged, and Google sync was disconnected.");
+    } catch {
+      showNotice("Merge cancelled; both copies were kept unchanged, but Google sign-out did not finish.", "error");
+    } finally {
+      setAccountBusy(false);
+    }
+  };
+
+  const retryGoogleSync = async () => {
+    setAccountBusy(true);
+    try {
+      await syncNow();
+      showNotice("Backup is up to date.");
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : "Could not sync right now.", "error");
+    } finally {
+      setAccountBusy(false);
+    }
+  };
+
   return (
     <ScreenFrame>
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
@@ -188,11 +250,52 @@ export default function SettingsScreen() {
           </Pressable>
         </Panel>
 
+        <Panel>
+          <SectionHeading title="Google account backup" />
+          <Text style={styles.helpTop}>Sign in with Google to back up your expenses, income, and categories to the app cloud. After the first successful backup, you can restore them after reinstalling. The app does not read Gmail or Google Drive.</Text>
+          {googleEmail ? (
+            <>
+              <Text style={styles.accountEmail}>{googleEmail}</Text>
+              <Text style={styles.help}>Sync status: {syncStatus === "syncing" ? "Syncing…" : syncStatus === "synced" ? "Backed up" : syncStatus === "error" ? "Backup needs attention" : "Ready"}</Text>
+              {syncStatus === "error" ? (
+                <Pressable onPress={retryGoogleSync} disabled={accountBusy} style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed, accountBusy && { opacity: 0.6 }]}>
+                  <Text style={styles.secondaryButtonText}>{accountBusy ? "Trying…" : "Retry backup"}</Text>
+                </Pressable>
+              ) : null}
+              <Pressable onPress={unlinkGoogle} disabled={accountBusy} style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed, accountBusy && { opacity: 0.6 }]}>
+                <Text style={styles.secondaryButtonText}>{accountBusy ? "Please wait…" : "Disconnect Google"}</Text>
+              </Pressable>
+            </>
+          ) : (
+            <Pressable onPress={linkGoogle} disabled={accountBusy || !hydrated} style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed, (accountBusy || !hydrated) && { opacity: 0.6 }]}>
+              <Text style={styles.primaryButtonText}>{!hydrated ? "Loading your records…" : accountBusy ? "Connecting…" : "Sign in with Google"}</Text>
+            </Pressable>
+          )}
+        </Panel>
+
+        <Modal visible={!!pendingGoogleMerge} transparent animationType="fade" onRequestClose={cancelGoogleMerge}>
+          <View style={styles.modalBackdrop}>
+            <View style={styles.modalCard}>
+              <Text style={styles.modalTitle}>Merge existing records?</Text>
+              <Text style={styles.modalText}>
+                Combine the current device and cloud copies of your expenses, monthly income, and categories. Matching expense IDs keep the device version; the combined data replaces the cloud copy only after you confirm.
+              </Text>
+              <Text style={styles.modalCounts}>This device: {pendingGoogleMerge?.localExpenseCount ?? 0} expenses · Cloud: {pendingGoogleMerge?.cloudExpenseCount ?? 0} expenses</Text>
+              <Pressable onPress={confirmGoogleMerge} disabled={accountBusy} style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed, accountBusy && { opacity: 0.6 }]}>
+                <Text style={styles.primaryButtonText}>{accountBusy ? "Merging…" : "Merge and back up"}</Text>
+              </Pressable>
+              <Pressable onPress={cancelGoogleMerge} disabled={accountBusy} style={({ pressed }) => [styles.cancelButton, pressed && styles.pressed, accountBusy && { opacity: 0.6 }]}>
+                <Text style={styles.cancelButtonText}>Cancel — keep both copies unchanged</Text>
+              </Pressable>
+            </View>
+          </View>
+        </Modal>
+
         <View style={styles.privacyCard}>
           <View style={styles.privacyIcon}><Ionicons name="lock-closed-outline" size={17} color={palette.teal} /></View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.privacyTitle}>Stored on this device</Text>
-            <Text style={styles.privacyText}>Works offline and does not need an account. Local records do not automatically move to another phone or sync with the website.</Text>
+            <Text style={styles.privacyTitle}>{googleEmail ? "Private app cloud backup" : "Stored on this device"}</Text>
+            <Text style={styles.privacyText}>{googleEmail ? "Your records stay on this device and sync to the app’s private cloud under your Google account. Google is used only for sign-in; no Gmail or Google Drive access is requested. Disconnecting stops sync but keeps both copies." : "Works offline without an account. Sign in with Google and wait for the first backup to finish before relying on reinstall restore. The app does not read Gmail or Google Drive."}</Text>
           </View>
         </View>
         <Text style={styles.version}>Expense Tracker · INR</Text>
@@ -234,4 +337,12 @@ const styles = StyleSheet.create({
   privacyTitle: { color: palette.teal, fontSize: 12, fontWeight: "800", marginBottom: 4 },
   privacyText: { color: palette.muted, fontSize: 10, lineHeight: 16 },
   version: { textAlign: "center", color: "#718090", fontSize: 10 },
+  accountEmail: { color: palette.text, fontSize: 13, fontWeight: "700", marginTop: 2 },
+  modalBackdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.72)", justifyContent: "center", padding: 22 },
+  modalCard: { backgroundColor: palette.surface, borderColor: palette.border, borderWidth: 1, borderRadius: 20, padding: 20 },
+  modalTitle: { color: palette.text, fontSize: 18, fontWeight: "800", marginBottom: 10 },
+  modalText: { color: palette.muted, fontSize: 12, lineHeight: 18 },
+  modalCounts: { color: palette.text, fontSize: 11, fontWeight: "700", marginTop: 13 },
+  cancelButton: { minHeight: 44, alignItems: "center", justifyContent: "center", marginTop: 7 },
+  cancelButtonText: { color: palette.muted, fontSize: 11, fontWeight: "700", textAlign: "center" },
 });

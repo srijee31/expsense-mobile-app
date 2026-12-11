@@ -57,6 +57,7 @@ const publicRuntime = {
     process.env.EXPO_PUBLIC_APP_ID ??
     "",
   apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? "",
+  googleWebClientId: process.env.GOOGLE_WEB_CLIENT_ID ?? "",
 };
 
 const config: ExpoConfig = {
@@ -111,6 +112,8 @@ const config: ExpoConfig = {
     "expo-status-bar",
     "expo-sharing",
     "expo-router",
+    // Android is the supported sign-in target; this required iOS plugin option is not an iOS OAuth configuration.
+    ["react-native-nitro-google-signin", { iosUrlScheme: "com.googleusercontent.apps.android-only-signin" }],
     [
       "expo-splash-screen",
       {
