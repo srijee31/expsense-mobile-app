@@ -123,7 +123,7 @@ export default function SettingsScreen() {
     setAccountBusy(true);
     try {
       await disconnectGoogle();
-      showNotice("Google sync stopped. Your local records and cloud backup were kept.");
+      showNotice("Signed out. Your on-device records and cloud backup are kept.");
     } catch {
       showNotice("Could not sign out of Google. Your local records are unchanged.", "error");
     } finally {
@@ -147,9 +147,9 @@ export default function SettingsScreen() {
     setAccountBusy(true);
     try {
       await cancelGoogleMergeStore();
-      showNotice("Merge cancelled. Both copies were kept unchanged, and Google sync was disconnected.");
+      showNotice("Merge cancelled. Both copies are unchanged; backup sync is paused until you retry.");
     } catch {
-      showNotice("Merge cancelled; both copies were kept unchanged, but Google sign-out did not finish.", "error");
+      showNotice("Could not finish cancelling the merge. Your local records are unchanged.", "error");
     } finally {
       setAccountBusy(false);
     }
@@ -251,8 +251,8 @@ export default function SettingsScreen() {
         </Panel>
 
         <Panel>
-          <SectionHeading title="Google account backup" />
-          <Text style={styles.helpTop}>Sign in with Google to back up your expenses, income, and categories to the app cloud. After the first successful backup, you can restore them after reinstalling. The app does not read Gmail or Google Drive.</Text>
+          <SectionHeading title="Google sign-in & backup" />
+          <Text style={styles.helpTop}>Your records are saved on this phone and automatically backed up to the app’s private cloud under your Google identity. Use the same account on another device to restore them. The backup is not stored in Gmail or Google Drive.</Text>
           {googleEmail ? (
             <>
               <Text style={styles.accountEmail}>{googleEmail}</Text>
@@ -263,7 +263,7 @@ export default function SettingsScreen() {
                 </Pressable>
               ) : null}
               <Pressable onPress={unlinkGoogle} disabled={accountBusy} style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed, accountBusy && { opacity: 0.6 }]}>
-                <Text style={styles.secondaryButtonText}>{accountBusy ? "Please wait…" : "Disconnect Google"}</Text>
+                <Text style={styles.secondaryButtonText}>{accountBusy ? "Please wait…" : "Sign out"}</Text>
               </Pressable>
             </>
           ) : (
@@ -295,7 +295,7 @@ export default function SettingsScreen() {
           <View style={styles.privacyIcon}><Ionicons name="lock-closed-outline" size={17} color={palette.teal} /></View>
           <View style={{ flex: 1 }}>
             <Text style={styles.privacyTitle}>{googleEmail ? "Private app cloud backup" : "Stored on this device"}</Text>
-            <Text style={styles.privacyText}>{googleEmail ? "Your records stay on this device and sync to the app’s private cloud under your Google account. Google is used only for sign-in; no Gmail or Google Drive access is requested. Disconnecting stops sync but keeps both copies." : "Works offline without an account. Sign in with Google and wait for the first backup to finish before relying on reinstall restore. The app does not read Gmail or Google Drive."}</Text>
+            <Text style={styles.privacyText}>{googleEmail ? "Your records stay on this device and sync to the app’s private cloud under your Google account. Google is used only for identity; no Gmail or Drive access is requested. Signing out requires sign-in again to use the Android app, but keeps both copies." : "The installed Android app requires Google sign-in before use. Records stay on the phone for offline use and sync to the app’s private cloud when online. No Gmail or Google Drive access is requested."}</Text>
           </View>
         </View>
         <Text style={styles.version}>Expense Tracker · INR</Text>
