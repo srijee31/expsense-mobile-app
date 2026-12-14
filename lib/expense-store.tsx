@@ -7,7 +7,9 @@ import {
   DEFAULT_CATEGORIES,
   type ExpenseRecord,
   monthKey,
+  parseDateKey,
 } from "@/lib/expense-domain";
+import { planExpenseImport } from "@/lib/expense-import";
 import {
   fetchGoogleBackup,
   googleIdentity,
@@ -24,6 +26,13 @@ const STORAGE_KEY = "expense-tracker.android.v1";
 
 type PersistedData = BackupData;
 type ExpenseDraft = Omit<ExpenseRecord, "id" | "createdAt"> & { id?: string; createdAt?: number };
+export type ExpenseImportStoreResult = {
+  saved: boolean;
+  added: number;
+  skippedExistingIds: number;
+  skippedExactMatches: number;
+  error?: string;
+};
 type SyncStatus = "idle" | "syncing" | "synced" | "error";
 type AuthStatus = "checking" | "signed-out" | "signed-in";
 type PendingGoogleMerge = {
@@ -46,6 +55,7 @@ type ExpenseStoreValue = PersistedData & {
   syncNow: () => Promise<void>;
   disconnectGoogle: () => Promise<void>;
   addExpense: (draft: ExpenseDraft) => Promise<boolean>;
+  importExpenseRecords: (records: ExpenseRecord[], options?: { skipExactMatches?: boolean }) => Promise<ExpenseImportStoreResult>;
   updateExpense: (id: string, draft: ExpenseDraft) => Promise<boolean>;
   deleteExpense: (id: string) => Promise<boolean>;
   setIncome: (date: Date, value: number) => Promise<boolean>;
@@ -82,14 +92,14 @@ export function ExpenseProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const persistLocal = useCallback(async (next: PersistedData): Promise<boolean> => {
-    dataRef.current = next;
-    setData(next);
     try {
       await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      return true;
     } catch {
       return false;
     }
+    dataRef.current = next;
+    setData(next);
+    return true;
   }, []);
 
   const enqueueSnapshot = useCallback((snapshot: PersistedData, preferredToken?: string): Promise<void> => {
@@ -351,6 +361,56 @@ export function ExpenseProvider({ children }: { children: React.ReactNode }) {
     return commit((current) => ({ ...current, expenses: [...current.expenses, expense] }));
   }, [commit]);
 
+  const importExpenseRecords = useCallback((records: ExpenseRecord[], options: { skipExactMatches?: boolean } = {}) =>
+    serialize(async () => {
+      if (pendingGoogleMerge) {
+        return { saved: false, added: 0, skippedExistingIds: 0, skippedExactMatches: 0, error: "Resolve the existing local/cloud merge in Settings before importing." };
+      }
+      if (!Array.isArray(records) || records.some((expense) =>
+        !expense || typeof expense.id !== "string" || !expense.id || expense.id.length > 128 ||
+        typeof expense.date !== "string" || !parseDateKey(expense.date) || typeof expense.category !== "string" || !expense.category.trim() || expense.category.length > 64 ||
+        typeof expense.amount !== "number" || !Number.isFinite(expense.amount) || expense.amount <= 0 ||
+        typeof expense.createdAt !== "number" || !Number.isFinite(expense.createdAt) ||
+        (expense.note !== undefined && (typeof expense.note !== "string" || expense.note.length > 1000)))) {
+        return { saved: false, added: 0, skippedExistingIds: 0, skippedExactMatches: 0, error: "The selected CSV contains invalid expense data." };
+      }
+
+      const current = dataRef.current;
+      const plan = planExpenseImport(current.expenses, records, options);
+      if (plan.nextExpenses.length > 20_000) {
+        return { saved: false, added: 0, skippedExistingIds: plan.skippedExistingIds, skippedExactMatches: plan.skippedExactMatches, error: "This import would exceed the app's 20,000-expense backup limit." };
+      }
+
+      const categories = [...current.categories];
+      const categoryKeys = new Set(categories.map((category) => category.trim().toLocaleLowerCase()));
+      for (const expense of records) {
+        const category = expense.category.trim();
+        const key = category.toLocaleLowerCase();
+        if (!categoryKeys.has(key)) {
+          categories.push(category);
+          categoryKeys.add(key);
+        }
+      }
+      if (categories.length > 200) {
+        return { saved: false, added: 0, skippedExistingIds: plan.skippedExistingIds, skippedExactMatches: plan.skippedExactMatches, error: "This import would exceed the app's 200-category backup limit." };
+      }
+
+      const next: PersistedData = {
+        ...current,
+        expenses: plan.nextExpenses,
+        categories,
+      };
+      if (plan.rowsToAdd.length === 0 && categories.length === current.categories.length) {
+        return { saved: true, added: 0, skippedExistingIds: plan.skippedExistingIds, skippedExactMatches: plan.skippedExactMatches };
+      }
+      if (!await persistLocal(next)) {
+        return { saved: false, added: 0, skippedExistingIds: plan.skippedExistingIds, skippedExactMatches: plan.skippedExactMatches, error: "Could not save the import on this device. No records were added." };
+      }
+      if (accountRef.current && !syncPausedRef.current) void enqueueSnapshot(next).catch(() => undefined);
+      return { saved: true, added: plan.rowsToAdd.length, skippedExistingIds: plan.skippedExistingIds, skippedExactMatches: plan.skippedExactMatches };
+    }),
+  [enqueueSnapshot, pendingGoogleMerge, persistLocal, serialize]);
+
   const updateExpense = useCallback((id: string, draft: ExpenseDraft) => commit((current) => ({
     ...current,
     expenses: current.expenses.map((expense) => expense.id === id
@@ -392,11 +452,12 @@ export function ExpenseProvider({ children }: { children: React.ReactNode }) {
     syncNow,
     disconnectGoogle,
     addExpense,
+    importExpenseRecords,
     updateExpense,
     deleteExpense,
     setIncome,
     addCategory,
-  }), [data, hydrated, authStatus, googleEmail, syncStatus, pendingGoogleMerge, connectGoogle, confirmGoogleMerge, cancelGoogleMerge, syncNow, disconnectGoogle, addExpense, updateExpense, deleteExpense, setIncome, addCategory]);
+  }), [data, hydrated, authStatus, googleEmail, syncStatus, pendingGoogleMerge, connectGoogle, confirmGoogleMerge, cancelGoogleMerge, syncNow, disconnectGoogle, addExpense, importExpenseRecords, updateExpense, deleteExpense, setIncome, addCategory]);
 
   return <ExpenseStoreContext.Provider value={value}>{children}</ExpenseStoreContext.Provider>;
 }

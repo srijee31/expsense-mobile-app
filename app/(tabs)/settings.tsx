@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import * as FileSystem from "expo-file-system/legacy";
@@ -9,6 +10,7 @@ import { buildExpensesCsv, monthKey } from "@/lib/expense-domain";
 import { useExpenseStore } from "@/lib/expense-store";
 
 export default function SettingsScreen() {
+  const router = useRouter();
   const { categories, expenses, incomes, addCategory, setIncome, hydrated, googleEmail, syncStatus, pendingGoogleMerge, connectGoogle, confirmGoogleMerge: finishGoogleMerge, cancelGoogleMerge: cancelGoogleMergeStore, disconnectGoogle, syncNow } = useExpenseStore();
   const [incomeMonth, setIncomeMonth] = useState(() => {
     const now = new Date();
@@ -235,6 +237,15 @@ export default function SettingsScreen() {
               </View>
             ))}
           </View>
+        </Panel>
+
+        <Panel>
+          <SectionHeading title="Import historical expenses" />
+          <Text style={styles.helpTop}>Choose a CSV saved on your phone. Review its rows before adding them; existing records are never replaced.</Text>
+          <Pressable onPress={() => router.push("/import-history")} style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}>
+            <Ionicons name="download-outline" size={18} color={palette.amber} />
+            <Text style={styles.secondaryButtonText}>Review a CSV import</Text>
+          </Pressable>
         </Panel>
 
         <Panel>
